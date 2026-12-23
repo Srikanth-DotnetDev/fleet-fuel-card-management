@@ -1,105 +1,68 @@
 # Fleet Fuel Card Management
 
-Fleet Fuel Card Management is a .NET 8 starter solution for managing company vehicles, fuel cards, spend policies, and card status history. The project follows a layered architecture with a domain model, application service, infrastructure abstractions, and a REST API.
+A .NET 8 API that issues fuel cards to company vehicles and decides, purchase by purchase, whether each card may be used.
 
-## Repository
+![CI](https://github.com/Srikanth-DotnetDev/fleet-fuel-card-management/actions/workflows/ci.yml/badge.svg)
 
-- GitHub: [Add repository link here](https://github.com/your-username/your-repository)
+## What it does
 
-## Tech Stack
+- Issues, suspends and reactivates cards, with one active card per vehicle
+- Approves or declines purchases against a daily limit, a transaction count and allowed fuel types
+- Returns the reason for every decline
+- Keeps the status history of each card
+- Raises an event when a card or its policy changes
 
-- .NET 8
-- C#
-- ASP.NET Core Web API
-- xUnit for automated testing
-- Swagger / OpenAPI for API documentation
-- Layered architecture with Domain, Application, Infrastructure, and API projects
+## Design decisions
 
-## Project Goals
+| Problem | Approach |
+|---|---|
+| A client retries after a timeout | The caller supplies a transaction ID. A repeat returns the first decision and is not counted twice. |
+| Two purchases arrive at once | The limit check and the record happen under one lock, so together they cannot exceed the limit. |
+| A lost card is found after its replacement is issued | Reactivation is refused while the vehicle has another active card. |
+| Card numbers are sensitive | Responses show the last four characters only, and logs contain card IDs only. |
+| Declines are routine | A decline is a normal result with a reason, not an exception. |
 
-The solution is designed to support the following Week 1 capabilities:
+## Structure
 
-- Register vehicles and assigned fuel cards
-- Track card state such as active, suspended, and expired
-- Enforce spend rules such as daily limits, transaction count limits, and fuel-type restrictions
-- Publish card lifecycle events when cards are issued, suspended, or policy changes occur
-- Expose the core behavior through a simple API
-
-## Solution Structure
-
-The solution is organized into the following projects:
-
-- `src/FleetFuelCardManagement.Domain`
-  - Core domain entities and rules
-  - Includes `FuelCard`, `SpendPolicy`, and card status history
-- `src/FleetFuelCardManagement.Application`
-  - Application services that orchestrate use cases
-- `src/FleetFuelCardManagement.Infrastructure`
-  - Repository and event publisher abstractions plus in-memory implementations
-- `src/FleetFuelCardManagement.Api`
-  - ASP.NET Core Web API hosting the endpoints
-- `tests/FleetFuelCardManagement.Domain.Tests`
-  - Unit tests for domain rules and invariants
-- `tests/FleetFuelCardManagement.Api.Tests`
-  - API smoke tests and endpoint validation
-
-## Core Domain Rules
-
-The current implementation enforces these core rules:
-
-- Only one active card can be assigned per vehicle
-- Spend policy values must be positive and valid
-- Suspended cards cannot authorize transactions
-- Fuel type restrictions are enforced by the spend policy
-
-## Getting Started
-
-### Prerequisites
-
-- .NET 8 SDK
-- A terminal with access to `dotnet`
-
-### Restore and Build
-
-```bash
-dotnet build FleetFuelCardManagement.sln
+```mermaid
+flowchart LR
+    Api --> Application --> Domain
+    Infrastructure --> Application
+    Api -. registers .-> Infrastructure
 ```
 
-### Run Tests
+`Domain` holds the rules and depends on nothing. `Application` defines the interfaces that `Infrastructure` implements, so storage and messaging can change without touching the rules.
+
+## Run it
+
+You need the .NET 8 SDK.
 
 ```bash
-dotnet test FleetFuelCardManagement.sln
+dotnet run --project src/FleetFuelCardManagement.Api --launch-profile http
 ```
 
-### Run the API
+Swagger opens at `http://localhost:5003/swagger`. Sample requests are in [`FleetFuelCardManagement.Api.http`](src/FleetFuelCardManagement.Api/FleetFuelCardManagement.Api.http).
 
 ```bash
-cd src/FleetFuelCardManagement.Api
-dotnet run
+dotnet test
 ```
 
-The API will start locally and expose the following endpoints:
+## Endpoints
 
-- `GET /health`
-- `POST /api/v1/fuel-cards`
-- `GET /api/v1/fuel-cards/{cardId}`
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/fuel-cards` | Issue a card |
+| GET | `/api/v1/fuel-cards/{id}` | Read a card |
+| PUT | `/api/v1/fuel-cards/{id}/policy` | Change its limits |
+| POST | `/api/v1/fuel-cards/{id}/suspend` | Suspend it |
+| POST | `/api/v1/fuel-cards/{id}/reactivate` | Reactivate it |
+| POST | `/api/v1/fuel-cards/{id}/authorizations` | Approve or decline a purchase |
+| GET | `/health` | Health check |
 
-## Example API Request
+Errors use the standard problem-details format: 400 for invalid input, 404 for an unknown card and 409 for a conflict.
 
-Issue a card:
+## Current limits
 
-```bash
-curl -X POST "http://localhost:5000/api/v1/fuel-cards" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "vehicleId": "00000000-0000-0000-0000-000000000001",
-    "cardNumber": "CARD-100",
-    "dailyLimit": 100,
-    "transactionCountLimit": 5,
-    "fuelTypes": ["Unleaded", "Diesel"]
-  }'
-```
-
-## Notes
-
-This project is a strong Week 1 foundation. It currently uses in-memory infrastructure for storage and event publication and is ready to evolve into persistence and event bus integration in later iterations.
+- Cards are held in memory and events go to the log. The next steps are a database, with a unique index for active cards, and a message broker.
+- The API has no authentication.
+- The spending day runs midnight to midnight UTC.

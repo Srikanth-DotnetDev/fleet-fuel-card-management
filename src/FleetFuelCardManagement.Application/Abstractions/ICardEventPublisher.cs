@@ -1,6 +1,6 @@
 using FleetFuelCardManagement.Domain.Entities;
 
-namespace FleetFuelCardManagement.Infrastructure.Services;
+namespace FleetFuelCardManagement.Application.Abstractions;
 
 public interface ICardEventPublisher
 {

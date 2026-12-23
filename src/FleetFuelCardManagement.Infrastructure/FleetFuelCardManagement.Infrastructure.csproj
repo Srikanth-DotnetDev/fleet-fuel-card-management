@@ -1,7 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\FleetFuelCardManagement.Domain\FleetFuelCardManagement.Domain.csproj" />
+    <ProjectReference Include="..\FleetFuelCardManagement.Application\FleetFuelCardManagement.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <PropertyGroup>

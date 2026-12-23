@@ -2,7 +2,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FleetFuelCardManagement.Domain\FleetFuelCardManagement.Domain.csproj" />
-    <ProjectReference Include="..\FleetFuelCardManagement.Infrastructure\FleetFuelCardManagement.Infrastructure.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
