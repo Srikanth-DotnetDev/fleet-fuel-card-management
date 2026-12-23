@@ -1,57 +1,81 @@
+using FleetFuelCardManagement.Application.Abstractions;
 using FleetFuelCardManagement.Domain.Entities;
-using FleetFuelCardManagement.Infrastructure.Repositories;
-using FleetFuelCardManagement.Infrastructure.Services;
 
 namespace FleetFuelCardManagement.Application.Services;
 
-public sealed class FuelCardApplicationService
+public sealed class FuelCardApplicationService(
+    IFuelCardRepository repository,
+    ICardEventPublisher publisher,
+    TimeProvider clock)
 {
-    private readonly IFuelCardRepository _repository;
-    private readonly ICardEventPublisher _publisher;
-
-    public FuelCardApplicationService(IFuelCardRepository repository, ICardEventPublisher publisher)
-    {
-        _repository = repository;
-        _publisher = publisher;
-    }
+    // Serialises the "one active card per vehicle" check with the write that depends on it.
+    // This works for one process. With a database, use a filtered unique index instead.
+    private readonly object _activeCardGate = new();
 
     public FuelCard IssueCard(Guid vehicleId, string cardNumber, SpendPolicy policy)
     {
-        var existing = _repository.GetActiveByVehicle(vehicleId);
-        if (existing is not null)
+        var card = FuelCard.Issue(vehicleId, cardNumber, policy, clock.GetUtcNow());
+        lock (_activeCardGate)
         {
-            throw new InvalidOperationException("A vehicle can only have one active card.");
+            EnsureNoActiveCard(vehicleId);
+            repository.Add(card);
         }
 
-        var card = FuelCard.Issue(vehicleId, cardNumber, policy);
-        _repository.Add(card);
-        _publisher.PublishCardIssued(card);
+        publisher.PublishCardIssued(card);
         return card;
     }
 
+    public FuelCard GetCard(Guid cardId) => repository.GetById(cardId) ?? throw new CardNotFoundException(cardId);
+
     public FuelCard UpdatePolicy(Guid cardId, SpendPolicy policy)
     {
-        var card = _repository.GetById(cardId) ?? throw new InvalidOperationException("Card not found.");
+        var card = GetCard(cardId);
         card.UpdatePolicy(policy);
-        _publisher.PublishPolicyChanged(card);
+        publisher.PublishPolicyChanged(card);
         return card;
     }
 
     public FuelCard SuspendCard(Guid cardId, string reason)
     {
-        var card = _repository.GetById(cardId) ?? throw new InvalidOperationException("Card not found.");
-        card.Suspend(reason);
-        _publisher.PublishCardSuspended(card);
+        var card = GetCard(cardId);
+        if (card.Suspend(reason, clock.GetUtcNow()))
+        {
+            publisher.PublishCardSuspended(card);
+        }
+
         return card;
     }
 
     public FuelCard ReactivateCard(Guid cardId, string reason)
     {
-        var card = _repository.GetById(cardId) ?? throw new InvalidOperationException("Card not found.");
-        card.Reactivate(reason);
-        _publisher.PublishCardReactivated(card);
+        var card = GetCard(cardId);
+        bool changed;
+        lock (_activeCardGate)
+        {
+            if (card.Status != CardStatus.Active)
+            {
+                EnsureNoActiveCard(card.VehicleId);
+            }
+
+            changed = card.Reactivate(reason, clock.GetUtcNow());
+        }
+
+        if (changed)
+        {
+            publisher.PublishCardReactivated(card);
+        }
+
         return card;
     }
 
-    public FuelCard GetCard(Guid cardId) => _repository.GetById(cardId) ?? throw new InvalidOperationException("Card not found.");
+    public CardAuthorization Authorize(Guid cardId, Guid transactionId, decimal amount, FuelType fuelType) =>
+        GetCard(cardId).Authorize(transactionId, amount, fuelType, clock.GetUtcNow());
+
+    private void EnsureNoActiveCard(Guid vehicleId)
+    {
+        if (repository.GetActiveByVehicle(vehicleId) is not null)
+        {
+            throw new CardConflictException("A vehicle can only have one active card.");
+        }
+    }
 }

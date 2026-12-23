@@ -1,6 +1,6 @@
 using FleetFuelCardManagement.Domain.Entities;
 
-namespace FleetFuelCardManagement.Infrastructure.Repositories;
+namespace FleetFuelCardManagement.Application.Abstractions;
 
 public interface IFuelCardRepository
 {

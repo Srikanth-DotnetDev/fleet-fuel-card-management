@@ -1,6 +1,26 @@
-@FleetFuelCardManagement.Api_HostAddress = http://localhost:5003
+@host = http://localhost:5003
+@cardId = paste-the-id-from-the-first-response
 
-GET {{FleetFuelCardManagement.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Issue a card
+POST {{host}}/api/v1/fuel-cards
+Content-Type: application/json
 
-###
+{
+  "vehicleId": "00000000-0000-0000-0000-000000000001",
+  "cardNumber": "CARD-1001",
+  "dailyLimit": 100,
+  "transactionCountLimit": 5,
+  "fuelTypes": ["Diesel"]
+}
+
+### Authorize a purchase
+POST {{host}}/api/v1/fuel-cards/{{cardId}}/authorizations
+Content-Type: application/json
+
+{ "transactionId": "{{$guid}}", "amount": 45.50, "fuelType": "Diesel" }
+
+### Suspend the card
+POST {{host}}/api/v1/fuel-cards/{{cardId}}/suspend
+Content-Type: application/json
+
+{ "reason": "Lost" }
